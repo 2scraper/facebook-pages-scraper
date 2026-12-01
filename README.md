@@ -35,50 +35,7 @@ Companion repos: [facebook-ads-scraper](https://github.com/2scraper/facebook-ads
 for a Page's ads in Meta's Ad Library (with the Page's EXACT like count),
 and [facebook-marketplace-scraper](https://github.com/2scraper/facebook-marketplace-scraper).
 
-## Quick start
-
-```bash
-git clone https://github.com/2scraper/facebook-pages-scraper.git
-cd facebook-pages-scraper
-python3 -m venv .venv && source .venv/bin/activate
-pip install -r requirements-playwright.txt
-playwright install chromium
-
-python3 playwright_scraper.py --url nike --posts 3
-```
-
-Results land in `facebook_pages.json`, with
-`facebook_pages.json.meta.json` beside it. No `.env` is needed for this.
-
-**When you need more than that:** for long lists, a specific exit
-country, or no browser on your machine, put a 2Captcha residential proxy
-or key in `.env` (`cp .env.example .env`, `FACEBOOK_PROXY=...`,
-`TWOCAPTCHA_KEY=...`). `python3 env_config.py` shows what was picked up,
-without printing secrets.
-
-## Examples
-
-```bash
-# one Page, by username, URL or numeric id — all three give the same row
-python3 playwright_scraper.py --url nike
-python3 playwright_scraper.py --url https://www.facebook.com/nytimes
-python3 playwright_scraper.py --url "https://www.facebook.com/profile.php?id=100044541544829"
-
-# a list (one per line, # comments allowed), each Page with its 3 latest posts, as CSV
-python3 playwright_scraper.py --urls-file pages.txt --posts 3 --format csv
-
-# the same with Puppeteer, or Selenium
-python3 puppeteer_scraper.py --url bbcnews --posts 3
-python3 selenium_scraper.py --url bbcnews --posts 3
-
-# without a browser: 2Captcha's Scraper API (needs TWOCAPTCHA_KEY) — the Page and its first post
-python3 playwright_scraper.py --scraper-api --url derspiegel --posts 1
-
-# compare two runs
-python3 diff_runs.py monday.json tuesday.json
-```
-
-## Sample output
+## Example output
 
 Rows of `sample_output.json`, cut from a live run with `--posts 1
 --exact-likes` on 2026-10-06 (media URLs shortened here). A Page:
@@ -151,6 +108,104 @@ And its post (the Page columns are empty on a post row, except
 }
 ```
 
+Full sample: [sample_output.json](sample_output.json) · 4 rows (2 Pages, 2 posts), collected 2026-10-06 (`--posts 1 --exact-likes`).
+
+## Requirements and access
+
+| | |
+|---|---|
+| Runtime | Python 3.9 or newer (the offline suite runs on 3.9 and 3.12 in CI); Playwright with its Chromium (primary); pyppeteer or Selenium (a local Chrome) as alternatives, one engine per virtualenv |
+| Coverage | Public Facebook Pages — businesses, brands, media, public figures' Pages — read logged out: one row per Page and, with `--posts`, up to its 3 latest posts. Follower counts are rounded by Facebook. No personal profiles, groups, events or comments. See [Coverage and limitations](#coverage-and-limitations) |
+| Required for the documented scenario | **Nothing.** No account, no cookies, no key, no proxy, no `.env` |
+| From a home connection | All three posts per Page: 10 Pages and their 30 posts in 50 seconds from an ordinary residential IP on 2026-10-06 |
+| From a server (datacentre address) | The Page and its **first post only** — posts 2 and 3 did not arrive on the GitHub runner (2026-10-15, 2026-11-30) or on a Hetzner server (2026-12-01). On 2026-11-23 Facebook sent the runner to a login page for all three canary Pages (blocked, exit 3); the next week it was served again |
+| Optional: a proxy | `FACEBOOK_PROXY`, or a rotating pool with `--proxy-file`: residential exits for long lists or a specific exit country (local browsers) |
+| Optional: 2Captcha Scraper API | `--scraper-api` with `TWOCAPTCHA_KEY`: no browser on your machine; the Page and its first post only. Ran live on 2026-10-06 |
+| Optional: 2Captcha Scraping Browser API | `FACEBOOK_CDP_ENDPOINT`: connect Playwright or pyppeteer to a remote browser instead of launching one (Selenium cannot authenticate it) |
+| Optional: fingerprint | `--fingerprint` applies only the user agent of a 2Captcha Fingerprint API profile, for local browsers |
+| Captcha solving | Not needed: no page in the live runs of 2026-10-05 and 2026-10-06 carried a captcha, and there is no local solver |
+| Measured | 2026-12-01 at commit `d4893e1`, a Hetzner datacentre address, no proxy, key or account; 2026-10-06 from a residential IP. See [Verification](#verification) |
+
+## Quick start
+
+```bash
+git clone https://github.com/2scraper/facebook-pages-scraper.git
+cd facebook-pages-scraper
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements-playwright.txt
+playwright install chromium
+
+python3 playwright_scraper.py --url nike --posts 3
+```
+
+No key, no proxy, no account, no `.env`. From a server, expect the Page
+and its first post (see [Requirements and access](#requirements-and-access)).
+
+It writes two files to the current directory (`--out` names the output,
+`--format csv` writes CSV instead of JSON):
+
+* `facebook_pages.json` — one row per Page and one per post;
+* `facebook_pages.json.meta.json` — `status`, `stop_reason`, and per
+  address what happened and how many posts the Page showed.
+
+If the run does not end with exit 0:
+
+* **exit 3, blocked** — facebook.com sent the visitor to a login page or
+  refused the address. Slow down (`--delay-between-pages`) or use another
+  exit (`--proxy-file`); see [Volume and blocks](#volume-and-blocks).
+* **exit 4, no rows** — no address was a Page: a misspelt or removed Page
+  is listed in `not_found_urls`, a personal profile in `not_a_page_urls`.
+* **exit 5 or 6, not obtained or partial** — 5: nothing could be read (a
+  fetch, parse or Scraper API failure); 6: rows were written but the run
+  did not finish cleanly, and `stop_reason` says why. See
+  [Run results and exit codes](#run-results-and-exit-codes).
+
+**When you need more than that:** for long lists, a specific exit
+country, or no browser on your machine, put a 2Captcha residential proxy
+or key in `.env` (`cp .env.example .env`, `FACEBOOK_PROXY=...`,
+`TWOCAPTCHA_KEY=...`). `python3 env_config.py` shows what was picked up,
+without printing secrets.
+
+Setup, `.env` and exit codes for the whole family:
+[How to run the 2scraper scrapers](https://2captcha.com/h/how-to-run-2scraper-open-source-scrapers).
+
+## Coverage and limitations
+
+- **Follower counts are rounded** by Facebook for a logged-out visitor
+  ("39M"); the tool does not pretend otherwise. The exact LIKE count is
+  available with `--exact-likes` for Pages that have run ads; an exact
+  follower count is not.
+- **Three posts per Page**, in the order the Page shows them — and from a
+  datacentre address only the first (see
+  [Requirements and access](#requirements-and-access)).
+- **No comments, reviews or the people behind them**, no photos and
+  videos tab, no events, no About-tab-only fields beyond what the intro
+  card shows.
+- **Groups, events and personal profiles are out of scope.** A personal
+  profile is reported as `not_a_page` and nothing about it is written; see
+  [Private persons are skipped](#private-persons-are-skipped).
+
+## Examples
+
+- [Facebook Pages scraper on 2scraper.com](https://2scraper.com/scrapers/facebook-pages-scraper/) — what it collects, requirements and related scrapers on one page.
+- [How to run the 2scraper scrapers: setup, proxies, exit codes and access modes](https://2captcha.com/h/how-to-run-2scraper-open-source-scrapers) — installation, `.env`, `.meta.json` for the whole family.
+<!-- guide link when published -->
+
+Commands for a list of Pages, CSV output, the other engines, the Scraper
+API and comparing two runs are under [Usage](#usage).
+
+## Verification
+
+| Date, commit | Check | Conditions | Result |
+|---|---|---|---|
+| 2026-12-01, `d4893e1` | Quick start install | a fresh virtualenv, Python 3.13, `requirements-playwright.txt` (Playwright 1.65.2) | installs; every flag in the Quick start command is in `--help` |
+| 2026-12-01, `d4893e1` | Quick start, as written above | headless Playwright, no proxy, no key, no account, no `.env`, one Hetzner datacentre address | **2 rows** — the Nike Page and 1 of the 3 posts asked for — `status: complete`, exit 0; no captcha; the same 41 columns in the same order as `sample_output.json` |
+| 2026-12-01, `d4893e1` | Offline suite | `smoke_test.py`, `.github/ci_checks.py` and the `tests/` scenarios, core requirements only | passed |
+| 2026-10-05 and 2026-10-06 | All three engines and the Scraper API mode, live | an ordinary residential IP, direct and through a residential proxy, no key | direct with no proxy: 10 Pages and their 30 posts in 50 seconds; more than 40 Page loads over the two days read normally; no captcha in any run |
+| 2026-10-14 to 2026-11-30 | [Canary](https://github.com/2scraper/facebook-pages-scraper/actions/workflows/canary.yml), weekly | a GitHub runner (a datacentre address), no proxy; three Pages with `--posts 3` | green on every scheduled run except 2026-11-23, when all three Pages were sent to a login page (exit 3). On 2026-10-15 and 2026-11-30 each Page gave 1 of its 3 posts, which the canary allows |
+
+## Output columns
+
 What the columns mean:
 
 | Column | |
@@ -170,6 +225,28 @@ What the columns mean:
 | `position` | 1 = the first post the Page shows |
 
 Media URLs are signed CDN links and stop working after some days.
+
+## Usage
+
+```bash
+# one Page, by username, URL or numeric id — all three give the same row
+python3 playwright_scraper.py --url nike
+python3 playwright_scraper.py --url https://www.facebook.com/nytimes
+python3 playwright_scraper.py --url "https://www.facebook.com/profile.php?id=100044541544829"
+
+# a list (one per line, # comments allowed), each Page with its 3 latest posts, as CSV
+python3 playwright_scraper.py --urls-file pages.txt --posts 3 --format csv
+
+# the same with Puppeteer, or Selenium
+python3 puppeteer_scraper.py --url bbcnews --posts 3
+python3 selenium_scraper.py --url bbcnews --posts 3
+
+# without a browser: 2Captcha's Scraper API (needs TWOCAPTCHA_KEY) — the Page and its first post
+python3 playwright_scraper.py --scraper-api --url derspiegel --posts 1
+
+# compare two runs
+python3 diff_runs.py monday.json tuesday.json
+```
 
 ## How a Page is read
 
@@ -364,18 +441,6 @@ results, exit codes and when money is spent. Docker:
 `docker build -t facebook-pages-scraper .` gives an image with Playwright
 and Chromium.
 
-## Known limitations
-
-- **Follower counts are rounded** by Facebook for a logged-out visitor
-  ("39M"); the tool does not pretend otherwise. The exact LIKE count is
-  available with `--exact-likes` for Pages that have run ads; an exact
-  follower count is not.
-- **Three posts per Page**, in the order the Page shows them.
-- **No comments, reviews or the people behind them**, no photos and
-  videos tab, no events, no About-tab-only fields beyond what the intro
-  card shows.
-- **Groups, events and personal profiles are out of scope.**
-
 ## Is this allowed?
 
 Facebook's `robots.txt` disallows crawlers, and Meta's terms forbid
@@ -399,9 +464,73 @@ installs the built wheel outside the checkout, builds the Docker image
 and launches Chromium in it, and runs each engine in its own virtualenv.
 `TESTING.md` describes live testing; `CHANGELOG.md` has the history.
 
-## Guides
+## FAQ
 
-- [How to run the 2scraper scrapers: setup, proxies, exit codes and access modes](https://2captcha.com/h/how-to-run-2scraper-open-source-scrapers) — installation, `.env`, `.meta.json` for the whole family.
+### Does Facebook have a public API?
+
+This repository does not use one. It reads what a public Page shows any
+logged-out visitor: the data the Page embeds in its own page, and the
+timeline response the page requests for posts 2 and 3. With
+`--exact-likes` it also opens Meta's Ad Library search for the Page's id.
+
+### Is there a Facebook Pages scraper API?
+
+No hosted API: this is a command-line tool you run yourself, and one command
+writes the rows to JSON or CSV with a `.meta.json` file beside them that
+records whether the run completed. To run it on a schedule, put the
+[Quick start](#quick-start) command in cron or a CI job.
+
+### Do I need a key or a proxy?
+
+No. On 2026-10-06 an ordinary residential IP with no key and no proxy read
+10 Pages and their 30 posts, and on 2026-12-01 a Hetzner datacentre address
+with neither completed the Quick start, but with one post per Page. A
+residential proxy (`--proxy-file`) is for long lists; a key is needed only
+for `--scraper-api`.
+
+### Is it legal to scrape facebook.com?
+
+This is not legal advice. Scraping public pages is permitted in many
+jurisdictions, but Facebook's `robots.txt` disallows crawlers, Meta's terms
+forbid automated collection without its permission, and copyright and
+data-protection law differ between countries. The tool reads only what a
+public Page shows a logged-out visitor, skips personal profiles and
+collects nothing about the people who interact with a Page. Keep the
+request rate low and do not collect personal data without a lawful basis.
+
+### Why does Facebook block headless browsers or datacentre IPs?
+
+Facebook does not say why; this is what was measured. From a residential
+IP, more than 40 headless Page loads on 2026-10-05 and 2026-10-06 read
+normally. From the canary's GitHub runner, Pages are usually served but
+without posts 2 and 3, and on 2026-11-23 all three canary Pages were sent
+to a login page. The tool reports that as blocked (exit 3), never as a
+missing Page.
+
+### How do I run the Facebook Pages scraper on a server?
+
+As in the [Quick start](#quick-start): headless is the default, and no
+display, key, proxy or `.env` is needed; the weekly canary runs that way on
+a GitHub runner. Expect the Page and its first post: whether a residential
+exit brings posts 2 and 3 back on a server is not yet measured.
+`docker build -t facebook-pages-scraper .` gives an image with Playwright
+and Chromium. Branch on the exit code and on `status` in the `.meta.json`.
+
+### What fields does the scraper return?
+
+41 columns, in the same order in JSON and CSV, on two kinds of row. A Page
+row has `page_id`, `username`, `page_category`, `description`,
+`is_verified`, `followers`, `website`, `phone`, `email`, `address`,
+`hours`, `price_range`, `recommend_pct`, `review_count` and `owner`; a post
+row has `post_id`, `posted_at`, `text`, `reactions`, `comments`, `shares`,
+`video_views` and `position`. See [Output columns](#output-columns).
+
+### How often does it break when facebook.com changes?
+
+A weekly canary reads three Pages from a GitHub runner with no key or
+proxy; every scheduled run from 2026-10-14 to 2026-11-30 was green except
+2026-11-23, when the runner was sent to a login page — a block, not a
+parser break. Fixes are recorded in [CHANGELOG.md](CHANGELOG.md).
 
 ## Related scrapers
 
